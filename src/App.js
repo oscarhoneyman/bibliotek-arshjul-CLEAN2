@@ -68,108 +68,94 @@ const BibliotekArshjul = () => {
   }, []);
 
   const loadData = async () => {
-    if (!window.storage) {
-      console.log('Storage API ikke tilgjengelig');
-      setLoading(false);
-      return;
-    }
-    
-    // Load events - silently handle if key doesn't exist
     try {
-      const eventsResult = await window.storage.get('bibliotek-events', true);
-      if (eventsResult?.value) {
-        setEvents(JSON.parse(eventsResult.value));
-        console.log('📚 Lastet', JSON.parse(eventsResult.value).length, 'arrangementer');
-      }
-    } catch (err) {
-      // Silently ignore - key doesn't exist yet
-    }
+      setLoading(true);
+      
+      const [eventsData, notificationsData, goal, summaries] = await Promise.all([
+        db.getEvents().catch(() => []),
+        db.getNotifications().catch(() => []),
+        db.getYearlyGoal().catch(() => ''),
+        db.getSeasonSummaries().catch(() => ({}))
+      ]);
 
-    // Load notifications - silently handle if key doesn't exist
-    try {
-      const notificationsResult = await window.storage.get('bibliotek-notifications', true);
-      if (notificationsResult?.value) {
-        setNotifications(JSON.parse(notificationsResult.value));
-        console.log('🔔 Lastet', JSON.parse(notificationsResult.value).length, 'varsler');
-      }
-    } catch (err) {
-      // Silently ignore - key doesn't exist yet
-    }
+      setEvents(eventsData);
+      setNotifications(notificationsData);
+      setYearlyGoal(goal);
+      setSeasonSummaries(summaries);
 
-    // Load username - silently handle if key doesn't exist
-    try {
-      const nameResult = await window.storage.get('bibliotek-username', false);
-      if (nameResult?.value) {
-        setUserName(nameResult.value);
+      const storedName = localStorage.getItem('userName');
+      if (storedName) {
+        setUserName(storedName);
         setShowNamePrompt(false);
-        console.log('👤 Velkommen tilbake,', nameResult.value);
       }
-    } catch (err) {
-      // Silently ignore - key doesn't exist yet
+
+      console.log('📚 Data lastet fra Supabase');
+    } catch (error) {
+      console.error('❌ Feil ved lasting:', error);
+      alert('Kunne ikke laste data. Sjekk Supabase-konfigurasjon.');
+    } finally {
+      setLoading(false);
     }
-    
-    // Load yearly goal
-    try {
-      const goalResult = await window.storage.get('bibliotek-yearly-goal', true);
-      if (goalResult?.value) {
-        setYearlyGoal(goalResult.value);
-        console.log('🎯 Lastet årets satsing');
-      }
-    } catch (err) {
-      // Silently ignore
-    }
-    
-    // Load season summaries
-    try {
-      const summariesResult = await window.storage.get('bibliotek-season-summaries', true);
-      if (summariesResult?.value) {
-        setSeasonSummaries(JSON.parse(summariesResult.value));
-        console.log('📄 Lastet årstidsoppsummeringer');
-      }
-    } catch (err) {
-      // Silently ignore
-    }
-    
-    setLoading(false);
   };
 
   const saveYearlyGoal = async (goal) => {
+    if (!window.storage) return;
+    
     try {
-      await db.saveYearlyGoal(goal);
+      await window.storage.set('bibliotek-yearly-goal', goal, true);
       console.log('✅ Årets satsing lagret');
     } catch (error) {
-      console.error('❌ Feil:', error);
-      alert('Kunne ikke lagre: ' + error.message);
+      console.error('❌ Feil ved lagring av årets satsing:', error);
+      alert('Kunne ikke lagre årets satsing: ' + error.message);
     }
   };
   
   const saveSeasonSummary = async (seasonIndex, summary) => {
+    if (!window.storage) return;
+    
     const newSummaries = { ...seasonSummaries, [seasonIndex]: summary };
     setSeasonSummaries(newSummaries);
-
+    
     try {
-      await db.saveSeasonSummaries(newSummaries);
+      await window.storage.set('bibliotek-season-summaries', JSON.stringify(newSummaries), true);
       console.log('✅ Årstidsoppsummering lagret');
     } catch (error) {
-      console.error('❌ Feil:', error);
-      alert('Kunne ikke lagre: ' + error.message);
+      console.error('❌ Feil ved lagring av oppsummering:', error);
+      alert('Kunne ikke lagre oppsummering: ' + error.message);
     }
   };
 
-  const addNotification = async (action, eventTitle) => {
-    const notification = {
-      user: userName,
-      action,
-      event_title: eventTitle,
-      created_at: new Date().toISOString()
-    };
+  const saveData = async (newEvents, notification = null) => {
+    console.log('🔄 Starter lagring...');
+    console.log('📦 Data som skal lagres:', newEvents);
+    
+    if (!window.storage) {
+      console.error('❌ Storage API ikke tilgjengelig');
+      alert('Lagring er ikke tilgjengelig. Kontakt administrator.');
+      return;
+    }
 
     try {
-      await db.addNotification(notification);
-      const updated = await db.getNotifications();
-      setNotifications(updated);
+      console.log('💾 Lagrer arrangementer til storage...');
+      const result = await window.storage.set('bibliotek-events', JSON.stringify(newEvents), true);
+      console.log('✅ Arrangementer lagret! Resultat:', result);
+      
+      if (notification) {
+        console.log('🔔 Lagrer varsling...');
+        const newNotifications = [...notifications, notification];
+        setNotifications(newNotifications);
+        const notifResult = await window.storage.set('bibliotek-notifications', JSON.stringify(newNotifications), true);
+        console.log('✅ Varsling lagret! Resultat:', notifResult);
+      }
+      
+      console.log('✅✅✅ ALT LAGRET VELLYKKET! ✅✅✅');
+      
     } catch (error) {
-      console.error('Feil ved notifikasjon:', error);
+      console.error('❌❌❌ FEIL VED LAGRING:', error);
+      console.error('❌ Feilmelding:', error.message);
+      console.error('❌ Full feil:', error);
+      alert('Kunne ikke lagre endringer: ' + error.message);
+      throw error;
     }
   };
 
@@ -195,69 +181,116 @@ const BibliotekArshjul = () => {
     }
   };
 
-  
-
-  const handleSubmit = async (e) => {
-    if (e && e.preventDefault) {
-      e.preventDefault();
-    }
-
-    console.log('📝 Lagrer arrangement...');
-
-    if (!formData.title || !formData.title.trim()) {
-      alert('Tittel er påkrevd');
-      return;
-    }
-
-    const eventData = {
-      title: formData.title,
-      month: Number(formData.month),
-      week: Number(formData.week) || 1,
-      description: formData.description || '',
-      responsible: formData.responsible || '',
-      status: formData.status || 'planlagt',
-      event_type: formData.eventType || 'enkelt',
-      start_date: formData.startDate || null,
-      end_date: formData.endDate || null,
-      start_time: formData.startTime || null,
-      end_time: formData.endTime || null,
-      created_by: editingEvent?.created_by || userName,
-      updated_by: userName,
-      updated_at: new Date().toISOString()
+  const addNotification = (action, eventTitle) => {
+    return {
+      id: Date.now(),
+      user: userName,
+      action,
+      eventTitle,
+      timestamp: new Date().toLocaleString('nb-NO')
     };
+  };
 
+  const handleSubmit = (e) => {
+    console.log('📝 ===== HANDLE SUBMIT CALLED =====');
+    
     try {
-      if (editingEvent) {
-        await db.updateEvent(editingEvent.id, eventData);
-        await addNotification('redigerte', eventData.title);
-      } else {
-        await db.addEvent(eventData);
-        await addNotification('la til', eventData.title);
+      if (e && e.preventDefault) {
+        e.preventDefault();
+        console.log('✅ preventDefault called');
       }
+      
+      console.log('📋 FormData:', JSON.stringify(formData));
+      console.log('👤 UserName:', userName);
+      console.log('📊 Events array length:', events.length);
+      
+      // Ensure we have all required fields
+      if (!formData.title || !formData.title.trim()) {
+        console.log('❌ Title is empty');
+        alert('Tittel er påkrevd');
+        return;
+      }
+      
+      console.log('✅ Title validation passed');
+      
+      const newEvent = {
+        id: editingEvent?.id || Date.now(),
+        title: formData.title,
+        month: Number(formData.month),
+        week: Number(formData.week) || 1,
+        description: formData.description || '',
+        responsible: formData.responsible || '',
+        status: formData.status || 'planlagt',
+        eventType: formData.eventType || 'enkelt',
+        startDate: formData.startDate || '',
+        endDate: formData.endDate || '',
+        startTime: formData.startTime || '',
+        endTime: formData.endTime || '',
+        createdBy: editingEvent?.createdBy || userName,
+        updatedBy: userName,
+        updatedAt: new Date().toISOString()
+      };
+      
+      console.log('🆕 New event created:', JSON.stringify(newEvent));
 
-      const updatedEvents = await db.getEvents();
-      setEvents(updatedEvents);
+      let newEvents;
+      let notification;
 
-      console.log('✅ Arrangement lagret!');
+      if (editingEvent) {
+        newEvents = events.map(ev => ev.id === editingEvent.id ? newEvent : ev);
+        notification = addNotification('redigerte', newEvent.title);
+        console.log('✏️ Editing existing event');
+      } else {
+        newEvents = [...events, newEvent];
+        notification = addNotification('la til', newEvent.title);
+        console.log('➕ Adding new event');
+      }
+      
+      console.log('📋 New events array length:', newEvents.length);
 
-      setFormData({
-        title: '',
-        month: selectedMonth || 0,
-        week: 1,
-        description: '',
-        responsible: '',
-        status: 'planlagt',
-        eventType: 'enkelt',
-        startDate: '',
-        endDate: '',
-        startTime: '',
-        endTime: ''
-      });
-      setIsEditing(false);
-      setEditingEvent(null);
+      // Update state immediately
+      console.log('🔄 Updating state...');
+      setEvents(newEvents);
+      console.log('✅ State updated');
+      
+      // Try to save
+      console.log('💾 Starting save process...');
+      saveData(newEvents, notification)
+        .then(() => {
+          console.log('🎉 SUCCESS! Event saved:', newEvent.title);
+          
+          // Reset form
+          setFormData({ 
+            title: '', 
+            month: selectedMonth || 0, 
+            week: 1, 
+            description: '', 
+            responsible: '', 
+            status: 'planlagt',
+            eventType: 'enkelt',
+            startDate: '',
+            endDate: '',
+            startTime: '',
+            endTime: ''
+          });
+          setIsEditing(false);
+          setEditingEvent(null);
+          
+          console.log('✅ Form reset completed');
+        })
+        .catch((error) => {
+          console.error('💥 SAVE FAILED:', error);
+          console.error('💥 Error message:', error?.message);
+          console.error('💥 Error stack:', error?.stack);
+        });
+        
+      console.log('📝 ===== HANDLE SUBMIT ENDED =====');
+      
     } catch (error) {
-      console.error('❌ Feil:', error);
-      alert('Kunne ikke lagre: ' + error.message);
+      console.error('💥💥💥 CRITICAL ERROR IN HANDLE SUBMIT:', error);
+      console.error('💥 Error message:', error?.message);
+      console.error('💥 Error stack:', error?.stack);
+      alert('En feil oppstod: ' + error.message);
     }
   };
 
@@ -281,29 +314,26 @@ const BibliotekArshjul = () => {
 
   const handleDelete = async (eventId) => {
     const event = events.find(e => e.id === eventId);
-    if (!window.confirm(`Er du sikker på at du vil slette "${event.title}"?`)) {
-      return;
-    }
-
-    try {
-      await db.deleteEvent(eventId);
-      await addNotification('slettet', event.title);
-
-      const updatedEvents = await db.getEvents();
-      setEvents(updatedEvents);
-    } catch (error) {
-      console.error('❌ Feil:', error);
-      alert('Kunne ikke slette: ' + error.message);
+    if (window.confirm(`Er du sikker på at du vil slette "${event.title}"?`)) {
+      const newEvents = events.filter(ev => ev.id !== eventId);
+      const notification = addNotification('slettet', event.title);
+      setEvents(newEvents);
+      await saveData(newEvents, notification);
     }
   };
 
   const clearNotification = async (notificationId) => {
+    const newNotifications = notifications.filter(n => n.id !== notificationId);
+    setNotifications(newNotifications);
+    
+    if (!window.storage) {
+      return;
+    }
+    
     try {
-      await db.deleteNotification(notificationId);
-      const updated = await db.getNotifications();
-      setNotifications(updated);
+      await window.storage.set('bibliotek-notifications', JSON.stringify(newNotifications), true);
     } catch (error) {
-      console.error('Feil:', error);
+      console.error('Feil ved fjerning av notifikasjon:', error);
     }
   };
 
