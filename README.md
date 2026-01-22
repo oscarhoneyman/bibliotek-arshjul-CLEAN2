@@ -1,6 +1,6 @@
 # 🎯 Bibliotekets Årshjul - FERDIG VERSJON
 
-## ✅ Alt er klart - følg bare disse stegene!
+## ✅ Alt er klart - følg bare disse stegene !
 
 ---
 
